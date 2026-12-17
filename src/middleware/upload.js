@@ -3,8 +3,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const multer = require('multer');
 const sharp = require('sharp');
+const { getUploadsDir } = require('../utils/storage');
 
-const UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads');
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB per photo
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const ALLOWED_SHARP_FORMATS = new Set(['jpeg', 'png', 'webp']);
@@ -45,10 +45,11 @@ async function sanitizeAndSaveImage(file, prefix = 'photo') {
     throw badUploadError('Unsupported image content. Only JPEG, PNG, and WebP are accepted.');
   }
 
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  const uploadsDir = getUploadsDir();
+  fs.mkdirSync(uploadsDir, { recursive: true });
   const ext = metadata.format === 'jpeg' ? 'jpg' : metadata.format;
   const filename = `${prefix}-${crypto.randomUUID()}.${ext}`;
-  const targetPath = path.join(UPLOADS_DIR, filename);
+  const targetPath = path.join(uploadsDir, filename);
 
   // Auto-orient pixels, cap dimensions, and re-encode without calling withMetadata()
   // so all EXIF, GPS location tags, IPTC, and XMP metadata are stripped.
@@ -91,7 +92,7 @@ function handleUploadError(err, _req, res, next) {
 }
 
 module.exports = {
-  UPLOADS_DIR,
+  getUploadsDir,
   MAX_FILE_SIZE_BYTES,
   upload,
   sanitizeAndSaveImage,

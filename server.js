@@ -5,7 +5,7 @@ const express = require('express');
 const { initDatabase } = require('./src/db/database');
 const { seedDatabaseIfEmpty } = require('./src/db/seed');
 const { attachUser, verifySameOrigin, getAllowedOrigins } = require('./src/middleware/auth');
-const { UPLOADS_DIR } = require('./src/middleware/upload');
+const { getUploadsDir } = require('./src/utils/storage');
 
 const authRoutes = require('./src/routes/auth');
 const statsRoutes = require('./src/routes/stats');
@@ -22,10 +22,12 @@ async function createApp(options = {}) {
     await seedDatabaseIfEmpty();
   }
 
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  const uploadsDir = getUploadsDir(options.uploadsDir);
+  fs.mkdirSync(uploadsDir, { recursive: true });
 
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -52,8 +54,19 @@ async function createApp(options = {}) {
   app.use(verifySameOrigin);
   app.use(attachUser);
 
-  app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '1d' }));
+  app.use(
+    '/uploads',
+    (_req, res, next) => {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      next();
+    },
+    express.static(uploadsDir, { maxAge: '1d' })
+  );
   app.use(express.static(path.join(__dirname, 'public')));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, status: 'healthy', timestamp: new Date().toISOString() });
+  });
 
   app.use('/api/auth', authRoutes);
   app.use('/api/stats', statsRoutes);
@@ -86,8 +99,8 @@ if (require.main === module) {
   const PORT = Number(process.env.PORT) || 3000;
   createApp()
     .then((app) => {
-      app.listen(PORT, () => {
-        console.log(`Community Connect running at http://localhost:${PORT}`);
+      app.listen(PORT, '0.0.0.0', () => {
+        console.log(`Community Connect running on port ${PORT}`);
       });
     })
     .catch((err) => {

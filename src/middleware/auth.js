@@ -79,10 +79,17 @@ function requireVerifier(req, res, next) {
 
 function getAllowedOrigins() {
   const raw = process.env.FRONTEND_ORIGIN || '';
-  return raw
-    .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+  const origins = [];
+  for (const entry of raw.split(',')) {
+    const trimmed = entry.trim().replace(/\/+$/, '');
+    if (!trimmed) continue;
+    try {
+      origins.push(new URL(trimmed).origin);
+    } catch (_) {
+      origins.push(trimmed);
+    }
+  }
+  return [...new Set(origins)];
 }
 
 function verifySameOrigin(req, res, next) {
@@ -108,24 +115,28 @@ function verifySameOrigin(req, res, next) {
   return next();
 }
 
-function getCookieFlags() {
+function getCookieFlags(req) {
   const allowed = getAllowedOrigins();
-  const isCrossSiteHttps = allowed.some((o) => o.startsWith('https://'));
-  return isCrossSiteHttps ? 'SameSite=None; Secure' : 'SameSite=Lax';
+  const hasHttpsFrontend = allowed.some((o) => o.startsWith('https://'));
+  const isHttpsRequest = Boolean(req && (req.secure || req.headers['x-forwarded-proto'] === 'https'));
+  if (hasHttpsFrontend || (process.env.NODE_ENV === 'production' && isHttpsRequest)) {
+    return 'SameSite=None; Secure';
+  }
+  return 'SameSite=Lax';
 }
 
-function setSessionCookie(res, sessionId) {
+function setSessionCookie(res, sessionId, req) {
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; ${getCookieFlags()}; Max-Age=${maxAge}`
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; ${getCookieFlags(req)}; Max-Age=${maxAge}`
   );
 }
 
-function clearSessionCookie(res) {
+function clearSessionCookie(res, req) {
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; ${getCookieFlags()}; Max-Age=0`
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; ${getCookieFlags(req)}; Max-Age=0`
   );
 }
 

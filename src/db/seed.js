@@ -3,8 +3,7 @@ const path = require('node:path');
 const sharp = require('sharp');
 const { getDb, nowIso, withTransaction } = require('./database');
 const { hashPassword } = require('../utils/security');
-
-const UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads');
+const { getUploadsDir } = require('../utils/storage');
 
 function makeIllustrationSvg({ title, subtitle, bg1, bg2, accent, badge, sceneType }) {
   let sceneMarkup = '';
@@ -112,8 +111,9 @@ function makeIllustrationSvg({ title, subtitle, bg1, bg2, accent, badge, sceneTy
 }
 
 async function ensureSeedImage(filename, spec) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  const targetPath = path.join(UPLOADS_DIR, filename);
+  const uploadsDir = getUploadsDir();
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  const targetPath = path.join(uploadsDir, filename);
   if (!fs.existsSync(targetPath)) {
     const svg = makeIllustrationSvg(spec);
     await sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toFile(targetPath);

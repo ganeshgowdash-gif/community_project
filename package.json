@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Community Connect — grassroots platform for reporting local problems, volunteering, verifying work, and celebrating community achievements.",
   "main": "server.js",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "start": "node server.js",
     "test": "node test/e2e.test.js"

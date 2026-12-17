@@ -1,7 +1,7 @@
 import { apiFetch } from './api.js';
-import { setApiBaseUrl } from './config.js';
+import { getApiBaseUrl, setApiBaseUrl, applyApiBaseFromQuery } from './config.js';
 import { state } from './state.js';
-import { escapeHtml, formatDateTime, closeModal, showToast } from './components.js';
+import { escapeHtml, formatDateTime, openModal, closeModal, showToast } from './components.js';
 import { renderHomePage } from './pages/home.js';
 import { renderExplorePage } from './pages/explore.js';
 import { renderReportPage } from './pages/report.js';
@@ -218,6 +218,68 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+document.getElementById('openBackendSettingsBtn')?.addEventListener('click', () => {
+  const current = getApiBaseUrl();
+  const body = openModal(
+    'Backend Server Settings',
+    `
+      <p style="margin-top:0;color:var(--text-muted);font-size:0.92rem">
+        GitHub Pages hosts only static frontend files. Enter the URL of your separately hosted Express + SQLite server (e.g., on Render), or leave blank for same-origin local Express.
+      </p>
+      <div class="form-field" style="margin-bottom:14px">
+        <label for="modalBackendUrl">Backend Server URL</label>
+        <input id="modalBackendUrl" type="url" value="${escapeHtml(current)}" placeholder="https://your-service.onrender.com" />
+      </div>
+      <div id="modalBackendStatus" class="alert alert-info hidden" style="margin-bottom:12px"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button id="modalTestBackendBtn" type="button" class="btn btn-secondary btn-sm">Test Health</button>
+        <button id="modalSaveBackendBtn" type="button" class="btn btn-primary btn-sm">Save &amp; Connect</button>
+        <button id="modalResetBackendBtn" type="button" class="btn btn-secondary btn-sm">Reset (Same-Origin)</button>
+      </div>
+    `
+  );
+
+  const urlInput = body.querySelector('#modalBackendUrl');
+  const statusBox = body.querySelector('#modalBackendStatus');
+
+  body.querySelector('#modalTestBackendBtn').addEventListener('click', async () => {
+    const candidate = urlInput.value.trim().replace(/\/+$/, '');
+    const target = candidate ? `${candidate}/api/health` : '/api/health';
+    statusBox.className = 'alert alert-info';
+    statusBox.textContent = `Checking ${target}...`;
+    statusBox.classList.remove('hidden');
+    try {
+      const res = await fetch(target, { credentials: candidate ? 'include' : 'same-origin' });
+      const data = await res.json();
+      if (res.ok && data?.ok) {
+        statusBox.className = 'alert alert-success';
+        statusBox.textContent = 'Connected! Backend health check succeeded.';
+      } else {
+        throw new Error(`Unexpected response (${res.status})`);
+      }
+    } catch (err) {
+      statusBox.className = 'alert alert-danger';
+      statusBox.textContent = `Connection failed: ${err.message}`;
+    }
+  });
+
+  body.querySelector('#modalSaveBackendBtn').addEventListener('click', async () => {
+    setApiBaseUrl(urlInput.value);
+    closeModal();
+    showToast('Backend URL saved. Reconnecting...', 'info');
+    await syncAuth();
+    await handleRoute();
+  });
+
+  body.querySelector('#modalResetBackendBtn').addEventListener('click', async () => {
+    setApiBaseUrl('');
+    closeModal();
+    showToast('Reset to same-origin backend.', 'info');
+    await syncAuth();
+    await handleRoute();
+  });
+});
+
 document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
 document.getElementById('modalBackdrop').addEventListener('click', (e) => {
   if (e.target.id === 'modalBackdrop') {
@@ -231,6 +293,7 @@ document.addEventListener('keydown', (e) => {
 window.addEventListener('hashchange', handleRoute);
 
 (async function init() {
+  applyApiBaseFromQuery();
   await syncAuth();
   await handleRoute();
   setInterval(() => {

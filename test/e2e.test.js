@@ -59,8 +59,9 @@ function createCookieClient(baseUrl) {
 
 test('Community Connect full workflow, permissions, privacy, and notifications', async (t) => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-'));
-  const dbPath = path.join(tempDir, 'test.db');
-  const app = await createApp({ dbPath, seed: true });
+  const prevStorageDir = process.env.STORAGE_DIR;
+  process.env.STORAGE_DIR = tempDir;
+  const app = await createApp({ seed: true });
 
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -71,8 +72,20 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   t.after(() => {
     server.close();
     closeDb();
+    if (prevStorageDir === undefined) {
+      delete process.env.STORAGE_DIR;
+    } else {
+      process.env.STORAGE_DIR = prevStorageDir;
+    }
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
+
+  const healthRes = await fetch(`${baseUrl}/api/health`);
+  assert.equal(healthRes.status, 200);
+  const healthJson = await healthRes.json();
+  assert.equal(healthJson.ok, true);
+  assert.ok(fs.existsSync(path.join(tempDir, 'community_connect.db')), 'DB should use STORAGE_DIR');
+  assert.ok(fs.existsSync(path.join(tempDir, 'uploads', 'seed-trail-before.png')), 'Seed photos should use STORAGE_DIR/uploads');
 
   const reporterClient = createCookieClient(baseUrl);
   const volunteerClient = createCookieClient(baseUrl);
@@ -142,7 +155,7 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
 
   const detailAfterReport = await reporterClient.request(`/api/problems/${problemId}`);
   const uploadedRelPath = detailAfterReport.data.problem.report_photos[0].file_path;
-  const uploadedDiskPath = path.join(__dirname, '..', uploadedRelPath.replace(/^\//, ''));
+  const uploadedDiskPath = path.join(tempDir, uploadedRelPath.replace(/^\//, ''));
   const savedMeta = await sharp(uploadedDiskPath).metadata();
   assert.equal(savedMeta.exif, undefined, 'EXIF metadata must be stripped on upload');
 
@@ -300,13 +313,44 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   assert.equal(preservedDetail.status, 200);
   assert.equal(preservedDetail.data.problem.updates.length, 2);
   assert.ok(preservedDetail.data.problem.history.length >= 5);
+});
 
-  // Clean up test-created uploads inside workspace uploads/
-  for (const u of preservedDetail.data.problem.updates) {
-    for (const ph of [...u.before_photos, ...u.after_photos]) {
-      const p = path.join(__dirname, '..', ph.file_path.replace(/^\//, ''));
-      if (fs.existsSync(p)) fs.unlinkSync(p);
-    }
-  }
-  if (fs.existsSync(uploadedDiskPath)) fs.unlinkSync(uploadedDiskPath);
+test('Render CORS origin normalization and SameSite=None cookie over HTTPS frontend', async (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-cors-'));
+  const prevStorage = process.env.STORAGE_DIR;
+  const prevOrigin = process.env.FRONTEND_ORIGIN;
+  process.env.STORAGE_DIR = tempDir;
+  process.env.FRONTEND_ORIGIN = 'https://ganeshgowdash-gif.github.io/community_project/';
+
+  const app = await createApp({ seed: true });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  t.after(() => {
+    server.close();
+    closeDb();
+    if (prevStorage === undefined) delete process.env.STORAGE_DIR;
+    else process.env.STORAGE_DIR = prevStorage;
+    if (prevOrigin === undefined) delete process.env.FRONTEND_ORIGIN;
+    else process.env.FRONTEND_ORIGIN = prevOrigin;
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  const res = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: 'https://ganeshgowdash-gif.github.io',
+    },
+    body: JSON.stringify({ email: 'member@community.local', password: 'MemberPass123!' }),
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), 'https://ganeshgowdash-gif.github.io');
+  assert.equal(res.headers.get('access-control-allow-credentials'), 'true');
+  const setCookie = res.headers.get('set-cookie') || '';
+  assert.ok(setCookie.includes('SameSite=None'), 'Cross-site HTTPS login must set SameSite=None');
+  assert.ok(setCookie.includes('Secure'), 'Cross-site HTTPS login must set Secure');
 });

@@ -52,7 +52,7 @@ router.post('/register', (req, res, next) => {
       now
     );
 
-    setSessionCookie(res, sessionId);
+    setSessionCookie(res, sessionId, req);
     return res.status(201).json({
       user: {
         id: userId,
@@ -100,7 +100,7 @@ router.post('/login', (req, res, next) => {
       now
     );
 
-    setSessionCookie(res, sessionId);
+    setSessionCookie(res, sessionId, req);
     return res.json({
       user: {
         id: user.id,
@@ -122,7 +122,7 @@ router.post('/logout', (req, res, next) => {
     if (req.sessionId) {
       getDb().prepare('DELETE FROM sessions WHERE id = ?').run(req.sessionId);
     }
-    clearSessionCookie(res);
+    clearSessionCookie(res, req);
     return res.json({ ok: true });
   } catch (err) {
     return next(err);

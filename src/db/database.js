@@ -1,8 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
-
-const DEFAULT_DB_PATH = path.join(__dirname, '..', '..', 'data', 'community_connect.db');
+const { getDbPath } = require('../utils/storage');
 
 let dbInstance = null;
 
@@ -141,11 +140,11 @@ CREATE INDEX IF NOT EXISTS idx_photos_problem ON problem_photos(problem_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, is_read);
 `;
 
-function initDatabase(dbPath = process.env.DB_PATH || DEFAULT_DB_PATH) {
+function initDatabase(dbPath) {
   if (dbInstance) {
     return dbInstance;
   }
-  const resolvedPath = path.resolve(dbPath);
+  const resolvedPath = getDbPath(dbPath);
   fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
   const db = new DatabaseSync(resolvedPath);
   db.exec(SCHEMA_SQL);

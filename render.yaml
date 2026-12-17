@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: community-connect-api
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: community-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: STORAGE_DIR
+        value: /var/data
+      - key: FRONTEND_ORIGIN
+        value: https://ganeshgowdash-gif.github.io
