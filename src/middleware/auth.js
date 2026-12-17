@@ -77,12 +77,24 @@ function requireVerifier(req, res, next) {
   return next();
 }
 
+function getAllowedOrigins() {
+  const raw = process.env.FRONTEND_ORIGIN || '';
+  return raw
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
 function verifySameOrigin(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     return next();
   }
   const origin = req.headers.origin;
   if (origin) {
+    const allowedOrigins = getAllowedOrigins();
+    if (allowedOrigins.includes(origin)) {
+      return next();
+    }
     const host = req.headers.host;
     try {
       const parsed = new URL(origin);
@@ -96,24 +108,31 @@ function verifySameOrigin(req, res, next) {
   return next();
 }
 
+function getCookieFlags() {
+  const allowed = getAllowedOrigins();
+  const isCrossSiteHttps = allowed.some((o) => o.startsWith('https://'));
+  return isCrossSiteHttps ? 'SameSite=None; Secure' : 'SameSite=Lax';
+}
+
 function setSessionCookie(res, sessionId) {
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; ${getCookieFlags()}; Max-Age=${maxAge}`
   );
 }
 
 function clearSessionCookie(res) {
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; ${getCookieFlags()}; Max-Age=0`
   );
 }
 
 module.exports = {
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
+  getAllowedOrigins,
   attachUser,
   requireAuth,
   requireRole,

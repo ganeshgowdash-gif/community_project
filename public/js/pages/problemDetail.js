@@ -1,4 +1,5 @@
 import { apiFetch } from '../api.js';
+import { resolveAssetUrl } from '../config.js';
 import { state } from '../state.js';
 import {
   escapeHtml,
@@ -67,7 +68,7 @@ export async function renderProblemDetailPage(root, problemId) {
               ${problem.report_photos
                 .map(
                   (ph) =>
-                    `<img class="photo-thumb js-lightbox-img" src="${escapeHtml(ph.file_path)}" alt="Problem report photo" />`
+                    `<img class="photo-thumb js-lightbox-img" src="${escapeHtml(resolveAssetUrl(ph.file_path))}" alt="Problem report photo" />`
                 )
                 .join('')}
             </div>

@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js';
+import { setApiBaseUrl } from './config.js';
 import { state } from './state.js';
 import { escapeHtml, formatDateTime, closeModal, showToast } from './components.js';
 import { renderHomePage } from './pages/home.js';
@@ -202,9 +203,18 @@ document.getElementById('markAllReadBtn').addEventListener('click', async (e) =>
   await refreshNotifications();
 });
 
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   if (!notifWrapper.contains(e.target)) {
     notifDropdown.classList.add('hidden');
+  }
+  if (e.target.id === 'ccSaveBackendBtn') {
+    const input = document.getElementById('ccBackendUrlInput');
+    if (input) {
+      setApiBaseUrl(input.value);
+      showToast('Backend URL saved. Reconnecting...', 'info');
+      await syncAuth();
+      await handleRoute();
+    }
   }
 });
 

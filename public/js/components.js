@@ -1,3 +1,5 @@
+import { getApiBaseUrl, setApiBaseUrl, resolveAssetUrl } from './config.js';
+
 export function escapeHtml(value) {
   if (value === null || value === undefined) return '';
   return String(value)
@@ -76,19 +78,54 @@ export function emptyState(title, message, actionHtml = '') {
 }
 
 export function errorState(message, retryId = 'retryBtn') {
+  const currentBase = getApiBaseUrl();
+  const showBackendHelper =
+    window.location.hostname.endsWith('github.io') ||
+    message.includes('Backend API not found') ||
+    Boolean(currentBase);
+
   return `
     <div class="alert alert-danger" role="alert">
       <strong>Could not load data:</strong> ${escapeHtml(message)}
-      <div style="margin-top:10px">
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <button id="${escapeHtml(retryId)}" class="btn btn-secondary btn-sm" type="button">Try Again</button>
       </div>
+      ${
+        showBackendHelper
+          ? `
+          <div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(127,29,29,0.2)">
+            <label for="ccBackendUrlInput" style="display:block;font-weight:600;font-size:0.85rem;margin-bottom:6px">
+              Separately Hosted Backend URL (Express + SQLite server):
+            </label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input id="ccBackendUrlInput" type="url" value="${escapeHtml(currentBase)}" placeholder="https://your-community-api.onrender.com" style="flex:1;min-width:220px;padding:7px 10px;border-radius:8px;border:1px solid var(--border)" />
+              <button id="ccSaveBackendBtn" class="btn btn-primary btn-sm" type="button">Save &amp; Reconnect</button>
+            </div>
+          </div>
+        `
+          : ''
+      }
     </div>
   `;
 }
 
+export function bindBackendHelper(onReconnect) {
+  const btn = document.getElementById('ccSaveBackendBtn');
+  const input = document.getElementById('ccBackendUrlInput');
+  if (!btn || !input) return;
+  btn.addEventListener('click', () => {
+    setApiBaseUrl(input.value);
+    if (typeof onReconnect === 'function') {
+      onReconnect();
+    } else {
+      window.location.reload();
+    }
+  });
+}
+
 export function problemCard(p) {
   const cover = p.cover_photo
-    ? `<img class="card-cover" src="${escapeHtml(p.cover_photo)}" alt="${escapeHtml(p.title)}" loading="lazy" />`
+    ? `<img class="card-cover" src="${escapeHtml(resolveAssetUrl(p.cover_photo))}" alt="${escapeHtml(p.title)}" loading="lazy" />`
     : `<div class="card-cover-placeholder">No photo uploaded</div>`;
 
   return `
@@ -125,7 +162,7 @@ export function beforeAfterGallery(beforePhotos = [], afterPhotos = []) {
         ${photos
           .map(
             (ph) =>
-              `<img class="photo-thumb js-lightbox-img" src="${escapeHtml(ph.file_path)}" alt="Community work photo" loading="lazy" />`
+              `<img class="photo-thumb js-lightbox-img" src="${escapeHtml(resolveAssetUrl(ph.file_path))}" alt="Community work photo" loading="lazy" />`
           )
           .join('')}
       </div>

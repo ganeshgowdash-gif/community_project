@@ -4,7 +4,7 @@ const express = require('express');
 
 const { initDatabase } = require('./src/db/database');
 const { seedDatabaseIfEmpty } = require('./src/db/seed');
-const { attachUser, verifySameOrigin } = require('./src/middleware/auth');
+const { attachUser, verifySameOrigin, getAllowedOrigins } = require('./src/middleware/auth');
 const { UPLOADS_DIR } = require('./src/middleware/upload');
 
 const authRoutes = require('./src/routes/auth');
@@ -27,11 +27,24 @@ async function createApp(options = {}) {
   const app = express();
   app.disable('x-powered-by');
 
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    next();
+
+    const origin = req.headers.origin;
+    const allowedOrigins = getAllowedOrigins();
+    if (origin && allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Vary', 'Origin');
+      if (req.method === 'OPTIONS') {
+        return res.status(204).end();
+      }
+    }
+    return next();
   });
 
   app.use(express.json({ limit: '1mb' }));
