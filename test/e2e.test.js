@@ -430,19 +430,19 @@ test('production creates only the administrator configured in environment', asyn
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  await assert.rejects(
-    () => createApp({ seed: true }),
-    /Set a valid ADMIN_EMAIL and an ADMIN_PASSWORD/
-  );
-  process.env.ADMIN_EMAIL = 'owner@example.com';
-  process.env.ADMIN_PASSWORD = 'A-long-test-password-2026!';
-  const app = await createApp({ seed: true });
+  const appWithoutAdmin = await createApp({ seed: true });
   const server = await new Promise((resolve) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    const s = appWithoutAdmin.listen(0, '127.0.0.1', () => resolve(s));
   });
   t.after(() => server.close());
-
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const publicHealth = await fetch(`${baseUrl}/api/health`);
+  assert.equal(publicHealth.status, 200, 'App should serve publicly without seeding a default admin');
+
+  closeDb();
+  process.env.ADMIN_EMAIL = 'owner@example.com';
+  process.env.ADMIN_PASSWORD = 'A-long-test-password-2026!';
+  await createApp({ seed: true });
   const adminUsers = await fetch(`${baseUrl}/api/admin/users`);
   assert.equal(adminUsers.status, 401);
   const loginRes = await fetch(`${baseUrl}/api/auth/login`, {

@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Community Connect — Local Action & Achievements</title>
+  <script>
+    if (window.location.hostname === 'ganeshgowdash-gif.github.io') {
+      const serviceUrl = new URL('/', 'https://community-connect-api.onrender.com');
+      serviceUrl.hash = window.location.hash;
+      window.location.replace(serviceUrl.href);
+    }
+  </script>
   <link rel="stylesheet" href="./public/css/styles.css" />
 </head>
 <body>

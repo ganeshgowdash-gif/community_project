@@ -127,7 +127,10 @@ async function seedDatabaseIfEmpty() {
     const adminEmail = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
     const adminPassword = process.env.ADMIN_PASSWORD || '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail) || adminPassword.length < 12) {
-      throw new Error('Set a valid ADMIN_EMAIL and an ADMIN_PASSWORD of at least 12 characters.');
+      console.warn(
+        'Production admin bootstrap skipped: set ADMIN_EMAIL and an ADMIN_PASSWORD of at least 12 characters in the service environment.'
+      );
+      return;
     }
 
     const admin = db
