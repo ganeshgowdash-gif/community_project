@@ -642,6 +642,48 @@ img {
   font-size: 0.9rem;
 }
 
+.form-field-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.gps-location-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.gps-location-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.gps-location-row .btn {
+  flex-shrink: 0;
+}
+
+.photo-picker-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.upload-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.upload-progress progress {
+  width: min(100%, 320px);
+  height: 12px;
+  accent-color: var(--primary);
+}
+
 .form-field input,
 .form-field select,
 .form-field textarea {
@@ -757,6 +799,49 @@ img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.report-photo-item {
+  width: 180px;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.report-photo-item img {
+  display: block;
+  width: 100%;
+  height: 112px;
+  object-fit: cover;
+}
+
+.report-photo-name {
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.report-photo-actions {
+  display: flex;
+  gap: 6px;
+  padding: 0 6px 6px;
+}
+
+.report-photo-actions .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+@media (max-width: 600px) {
+  .gps-location-row {
+    flex-direction: column;
+  }
+
+  .photo-picker-actions .btn {
+    flex: 1;
+  }
 }
 
 /* Timeline */

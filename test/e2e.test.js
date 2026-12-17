@@ -335,7 +335,9 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   assert.equal(createRes.data.status, 'Volunteer Needed');
   const problemId = createRes.data.id;
   const visibleToOtherUser = await volunteerClient.request('/api/problems');
-  assert.equal(visibleToOtherUser.data.problems.some((problem) => problem.id === problemId), true);
+  const visibleProblem = visibleToOtherUser.data.problems.find((problem) => problem.id === problemId);
+  assert.ok(visibleProblem, 'A newly submitted problem should appear for other users');
+  assert.ok(visibleProblem.cover_photo, 'The community feed should include the uploaded photo URL');
   const statsAfterReport = await reporterClient.request('/api/stats');
   assert.equal(statsAfterReport.data.stats.totalReports, 1);
   assert.equal(statsAfterReport.data.stats.activeProblems, 1);
@@ -343,6 +345,7 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
 
   const detailAfterReport = await reporterClient.request(`/api/problems/${problemId}`);
   const uploadedRelPath = detailAfterReport.data.problem.report_photos[0].file_path;
+  assert.equal(visibleProblem.cover_photo, uploadedRelPath);
   const uploadedDiskPath = path.join(tempDir, uploadedRelPath.replace(/^\//, ''));
   const savedMeta = await sharp(uploadedDiskPath).metadata();
   assert.equal(savedMeta.exif, undefined, 'EXIF metadata must be stripped on upload');
