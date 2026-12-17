@@ -1,4 +1,5 @@
 const STORAGE_KEY = 'cc_api_base_url';
+const SESSION_TOKEN_KEY = 'cc_session_token';
 
 function normalizeBaseUrl(raw) {
   const trimmed = String(raw || '').trim().replace(/\/+$/, '');
@@ -42,10 +43,32 @@ export function setApiBaseUrl(url) {
     } else {
       window.localStorage.removeItem(STORAGE_KEY);
     }
+    window.localStorage.removeItem(SESSION_TOKEN_KEY);
   } catch (_) {
     // ignore storage restriction
   }
   return normalized;
+}
+
+export function getCrossOriginSessionToken() {
+  if (!getApiBaseUrl()) return '';
+  try {
+    return window.localStorage.getItem(SESSION_TOKEN_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+export function setCrossOriginSessionToken(token) {
+  try {
+    if (token && getApiBaseUrl()) {
+      window.localStorage.setItem(SESSION_TOKEN_KEY, token);
+    } else {
+      window.localStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch (_) {
+    // ignore storage restriction
+  }
 }
 
 export function applyApiBaseFromQuery() {

@@ -1,5 +1,10 @@
 import { apiFetch } from './api.js';
-import { getApiBaseUrl, setApiBaseUrl, applyApiBaseFromQuery } from './config.js';
+import {
+  getApiBaseUrl,
+  setApiBaseUrl,
+  applyApiBaseFromQuery,
+  setCrossOriginSessionToken,
+} from './config.js';
 import { state } from './state.js';
 import { escapeHtml, formatDateTime, openModal, closeModal, showToast } from './components.js';
 import { renderHomePage } from './pages/home.js';
@@ -44,7 +49,12 @@ function updateNavVisibility() {
       </div>
     `;
     document.getElementById('logoutBtn')?.addEventListener('click', async () => {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST' });
+      } catch (_) {
+        // clear local state even if backend unreachable
+      }
+      setCrossOriginSessionToken('');
       await syncAuth();
       showToast('Logged out.');
       window.location.hash = '#/';
@@ -211,6 +221,7 @@ document.addEventListener('click', async (e) => {
     const input = document.getElementById('ccBackendUrlInput');
     if (input) {
       setApiBaseUrl(input.value);
+      updateStaticHostBanner();
       showToast('Backend URL saved. Reconnecting...', 'info');
       await syncAuth();
       await handleRoute();
@@ -218,13 +229,13 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-document.getElementById('openBackendSettingsBtn')?.addEventListener('click', () => {
+function openBackendSettingsModal() {
   const current = getApiBaseUrl();
   const body = openModal(
     'Backend Server Settings',
     `
       <p style="margin-top:0;color:var(--text-muted);font-size:0.92rem">
-        GitHub Pages hosts only static frontend files. Enter the URL of your separately hosted Express + SQLite server (e.g., on Render), or leave blank for same-origin local Express.
+        GitHub Pages hosts only static frontend files. Enter the live URL of your separately hosted Express + SQLite server (e.g., on Render), or leave blank for same-origin local Express.
       </p>
       <div class="form-field" style="margin-bottom:14px">
         <label for="modalBackendUrl">Backend Server URL</label>
@@ -265,6 +276,7 @@ document.getElementById('openBackendSettingsBtn')?.addEventListener('click', () 
 
   body.querySelector('#modalSaveBackendBtn').addEventListener('click', async () => {
     setApiBaseUrl(urlInput.value);
+    updateStaticHostBanner();
     closeModal();
     showToast('Backend URL saved. Reconnecting...', 'info');
     await syncAuth();
@@ -273,12 +285,40 @@ document.getElementById('openBackendSettingsBtn')?.addEventListener('click', () 
 
   body.querySelector('#modalResetBackendBtn').addEventListener('click', async () => {
     setApiBaseUrl('');
+    updateStaticHostBanner();
     closeModal();
     showToast('Reset to same-origin backend.', 'info');
     await syncAuth();
     await handleRoute();
   });
-});
+}
+
+function updateStaticHostBanner() {
+  const existing = document.getElementById('staticHostNotice');
+  const needsBackendUrl = window.location.hostname.endsWith('github.io') && !getApiBaseUrl();
+  if (!needsBackendUrl) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return;
+
+  const banner = document.createElement('div');
+  banner.id = 'staticHostNotice';
+  banner.className = 'container';
+  banner.style.marginTop = '16px';
+  banner.innerHTML = `
+    <div class="alert alert-warning" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <span>
+        <strong>Backend not connected yet:</strong> GitHub Pages only serves the static frontend. Deploy your Express + SQLite backend on Render and connect its URL to enable login, registration, reporting, and data loading.
+      </span>
+      <button id="bannerConnectBackendBtn" type="button" class="btn btn-primary btn-sm">Connect Render URL</button>
+    </div>
+  `;
+  appRoot.parentNode.insertBefore(banner, appRoot);
+  banner.querySelector('#bannerConnectBackendBtn').addEventListener('click', openBackendSettingsModal);
+}
+
+document.getElementById('openBackendSettingsBtn')?.addEventListener('click', openBackendSettingsModal);
 
 document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
 document.getElementById('modalBackdrop').addEventListener('click', (e) => {
@@ -294,6 +334,7 @@ window.addEventListener('hashchange', handleRoute);
 
 (async function init() {
   applyApiBaseFromQuery();
+  updateStaticHostBanner();
   await syncAuth();
   await handleRoute();
   setInterval(() => {

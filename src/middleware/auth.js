@@ -7,7 +7,13 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 function attachUser(req, _res, next) {
   try {
     const cookies = parseCookies(req.headers.cookie);
-    const sessionId = cookies[SESSION_COOKIE_NAME];
+    let sessionId = cookies[SESSION_COOKIE_NAME];
+    if (!sessionId && typeof req.headers.authorization === 'string') {
+      const authHeader = req.headers.authorization.trim();
+      if (authHeader.toLowerCase().startsWith('bearer ')) {
+        sessionId = authHeader.slice(7).trim();
+      }
+    }
     if (!sessionId) {
       req.user = null;
       return next();

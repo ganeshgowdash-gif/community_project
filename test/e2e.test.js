@@ -353,4 +353,15 @@ test('Render CORS origin normalization and SameSite=None cookie over HTTPS front
   const setCookie = res.headers.get('set-cookie') || '';
   assert.ok(setCookie.includes('SameSite=None'), 'Cross-site HTTPS login must set SameSite=None');
   assert.ok(setCookie.includes('Secure'), 'Cross-site HTTPS login must set Secure');
+
+  const loginData = await res.json();
+  assert.ok(loginData.sessionToken, 'Cross-origin login should return Bearer fallback token');
+  const meWithBearer = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: {
+      Origin: 'https://ganeshgowdash-gif.github.io',
+      Authorization: `Bearer ${loginData.sessionToken}`,
+    },
+  });
+  const meData = await meWithBearer.json();
+  assert.equal(meData.user.email, 'member@community.local');
 });

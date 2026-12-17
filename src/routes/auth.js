@@ -1,7 +1,12 @@
 const express = require('express');
 const { getDb, nowIso } = require('../db/database');
 const { hashPassword, verifyPassword, generateSessionId, sanitizeText } = require('../utils/security');
-const { SESSION_TTL_MS, setSessionCookie, clearSessionCookie } = require('../middleware/auth');
+const {
+  SESSION_TTL_MS,
+  getAllowedOrigins,
+  setSessionCookie,
+  clearSessionCookie,
+} = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -53,7 +58,10 @@ router.post('/register', (req, res, next) => {
     );
 
     setSessionCookie(res, sessionId, req);
+    const isCrossOrigin =
+      Boolean(req.headers.origin) && getAllowedOrigins().includes(req.headers.origin);
     return res.status(201).json({
+      ...(isCrossOrigin ? { sessionToken: sessionId } : {}),
       user: {
         id: userId,
         full_name: fullName,
@@ -101,7 +109,10 @@ router.post('/login', (req, res, next) => {
     );
 
     setSessionCookie(res, sessionId, req);
+    const isCrossOrigin =
+      Boolean(req.headers.origin) && getAllowedOrigins().includes(req.headers.origin);
     return res.json({
+      ...(isCrossOrigin ? { sessionToken: sessionId } : {}),
       user: {
         id: user.id,
         full_name: user.full_name,
