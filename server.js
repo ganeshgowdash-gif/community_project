@@ -41,6 +41,10 @@ async function createApp(options = {}) {
   app.use(verifySameOrigin);
   app.use(attachUser);
 
+  app.get('/', (_req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  });
+
   app.use(
     '/uploads',
     (_req, res, next) => {

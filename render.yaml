@@ -2,6 +2,9 @@ services:
   - type: web
     name: community-connect-api
     runtime: node
+    repo: https://github.com/ganeshgowdash-gif/community_project
+    branch: master
+    rootDir: .
     plan: starter
     buildCommand: npm ci
     startCommand: npm start
