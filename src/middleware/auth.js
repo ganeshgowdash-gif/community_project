@@ -83,38 +83,14 @@ function requireVerifier(req, res, next) {
   return next();
 }
 
-function getAllowedOrigins() {
-  const raw = process.env.FRONTEND_ORIGIN || '';
-  const origins = [];
-  for (const entry of raw.split(',')) {
-    const trimmed = entry.trim().replace(/\/+$/, '');
-    if (!trimmed) continue;
-    try {
-      origins.push(new URL(trimmed).origin);
-    } catch (_) {
-      origins.push(trimmed);
-    }
-  }
-  return [...new Set(origins)];
-}
-
 function verifySameOrigin(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     return next();
   }
   const origin = req.headers.origin;
   if (origin) {
-    const allowedOrigins = getAllowedOrigins();
-    if (allowedOrigins.includes(origin)) {
-      return next();
-    }
-    const host = req.headers.host;
-    try {
-      const parsed = new URL(origin);
-      if (host && parsed.host !== host) {
-        return res.status(403).json({ error: 'Cross-origin state-changing requests are blocked.' });
-      }
-    } catch (_) {
+    const expectedOrigin = `${req.protocol}://${req.get('host')}`;
+    if (origin !== expectedOrigin) {
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
   }
@@ -122,13 +98,8 @@ function verifySameOrigin(req, res, next) {
 }
 
 function getCookieFlags(req) {
-  const allowed = getAllowedOrigins();
-  const hasHttpsFrontend = allowed.some((o) => o.startsWith('https://'));
-  const isHttpsRequest = Boolean(req && (req.secure || req.headers['x-forwarded-proto'] === 'https'));
-  if (hasHttpsFrontend || (process.env.NODE_ENV === 'production' && isHttpsRequest)) {
-    return 'SameSite=None; Secure';
-  }
-  return 'SameSite=Lax';
+  const isHttpsRequest = Boolean(req && req.secure);
+  return isHttpsRequest ? 'SameSite=Lax; Secure' : 'SameSite=Lax';
 }
 
 function setSessionCookie(res, sessionId, req) {
@@ -149,7 +120,6 @@ function clearSessionCookie(res, req) {
 module.exports = {
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
-  getAllowedOrigins,
   attachUser,
   requireAuth,
   requireRole,

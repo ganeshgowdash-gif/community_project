@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const sharp = require('sharp');
 const { getDb, nowIso, withTransaction } = require('./database');
-const { hashPassword } = require('../utils/security');
+const { hashPassword, verifyPassword } = require('../utils/security');
 const { getUploadsDir } = require('../utils/storage');
 
 function makeIllustrationSvg({ title, subtitle, bg1, bg2, accent, badge, sceneType }) {
@@ -123,6 +123,34 @@ async function ensureSeedImage(filename, spec) {
 
 async function seedDatabaseIfEmpty() {
   const db = getDb();
+  if (process.env.NODE_ENV === 'production') {
+    const adminEmail = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const adminPassword = process.env.ADMIN_PASSWORD || '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail) || adminPassword.length < 12) {
+      throw new Error('Set a valid ADMIN_EMAIL and an ADMIN_PASSWORD of at least 12 characters.');
+    }
+
+    const admin = db
+      .prepare('SELECT id, password_hash FROM users WHERE email = ?')
+      .get(adminEmail);
+    if (admin) {
+      if (!verifyPassword(adminPassword, admin.password_hash)) {
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(admin.id);
+        db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
+          hashPassword(adminPassword),
+          admin.id
+        );
+      }
+      db.prepare("UPDATE users SET role = 'Admin', is_verifier = 1 WHERE id = ?").run(admin.id);
+    } else {
+      db.prepare(
+        `INSERT INTO users (full_name, email, password_hash, role, is_verifier, created_at)
+         VALUES (?, ?, ?, 'Admin', 1, ?)`
+      ).run('Community Administrator', adminEmail, hashPassword(adminPassword), nowIso());
+    }
+    return;
+  }
+
   const existingUsers = db.prepare('SELECT COUNT(*) AS count FROM users').get();
   if (existingUsers.count > 0) {
     return;

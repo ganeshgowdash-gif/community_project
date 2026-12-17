@@ -3,7 +3,7 @@ services:
     name: community-connect-api
     runtime: node
     plan: starter
-    buildCommand: npm install
+    buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /api/health
     disk:
@@ -15,5 +15,7 @@ services:
         value: production
       - key: STORAGE_DIR
         value: /var/data
-      - key: FRONTEND_ORIGIN
-        value: https://ganeshgowdash-gif.github.io
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
