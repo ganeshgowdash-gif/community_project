@@ -20,6 +20,11 @@ router.get('/', (_req, res, next) => {
     const volunteersInvolved = db
       .prepare('SELECT COUNT(DISTINCT user_id) AS count FROM volunteers')
       .get().count;
+    const communityActivities =
+      totalReports +
+      db.prepare('SELECT COUNT(*) AS count FROM volunteers').get().count +
+      db.prepare('SELECT COUNT(*) AS count FROM work_updates').get().count +
+      db.prepare('SELECT COUNT(*) AS count FROM status_history').get().count;
 
     const recentProblems = db
       .prepare(
@@ -56,6 +61,7 @@ router.get('/', (_req, res, next) => {
         pendingVerification,
         totalReports,
         volunteersInvolved,
+        communityActivities,
       },
       recentProblems,
       recentAchievements,

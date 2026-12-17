@@ -3,7 +3,7 @@ const path = require('node:path');
 const express = require('express');
 
 const { initDatabase } = require('./src/db/database');
-const { seedDatabaseIfEmpty } = require('./src/db/seed');
+const { bootstrapCommunityDatabase } = require('./src/db/bootstrap');
 const { attachUser, verifySameOrigin } = require('./src/middleware/auth');
 const { getUploadsDir } = require('./src/utils/storage');
 
@@ -17,13 +17,10 @@ const notificationsRoutes = require('./src/routes/notifications');
 const adminRoutes = require('./src/routes/admin');
 
 async function createApp(options = {}) {
-  initDatabase(options.dbPath);
-  if (options.seed !== false) {
-    await seedDatabaseIfEmpty();
-  }
-
   const uploadsDir = getUploadsDir(options.uploadsDir);
   fs.mkdirSync(uploadsDir, { recursive: true });
+  initDatabase(options.dbPath);
+  bootstrapCommunityDatabase(uploadsDir);
 
   const app = express();
   app.disable('x-powered-by');

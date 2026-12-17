@@ -44,20 +44,20 @@ export async function renderHomePage(root) {
 
       <section class="stats-grid" aria-label="Community statistics">
         <div class="stat-card">
-          <div class="stat-value">${stats.activeProblems}</div>
-          <div class="stat-label">Active Community Problems</div>
+          <div class="stat-value">${stats.totalReports}</div>
+          <div class="stat-label">Problems Reported</div>
         </div>
         <div class="stat-card">
           <div class="stat-value">${stats.volunteersInvolved}</div>
-          <div class="stat-label">Active Volunteers Participating</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-value">${stats.pendingVerification}</div>
-          <div class="stat-label">Submitted for Verification</div>
+          <div class="stat-label">Volunteers Participating</div>
         </div>
         <div class="stat-card">
           <div class="stat-value">${stats.completedAchievements}</div>
-          <div class="stat-label">Community Achievements</div>
+          <div class="stat-label">Completed Projects</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">${stats.communityActivities}</div>
+          <div class="stat-label">Community Activities</div>
         </div>
       </section>
 
@@ -72,11 +72,17 @@ export async function renderHomePage(root) {
         ${
           recentProblems.length
             ? `<div class="card-grid">${recentProblems.map(problemCard).join('')}</div>`
-            : emptyState(
-                'No active problems right now',
-                'Everything reported has been resolved, or be the first to share a neighborhood issue.',
-                '<a href="#/report" class="btn btn-primary btn-sm">Report a Problem</a>'
-              )
+            : stats.totalReports === 0
+              ? emptyState(
+                  'No problems reported yet. Be the first to report a problem!',
+                  'Share a neighborhood issue so neighbors and volunteers can help.',
+                  '<a href="#/report" class="btn btn-primary btn-sm">Report a Problem</a>'
+                )
+              : emptyState(
+                  'No active problems right now',
+                  'Everything reported has been resolved.',
+                  '<a href="#/achievements" class="btn btn-secondary btn-sm">View Achievements</a>'
+                )
         }
       </section>
 

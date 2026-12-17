@@ -70,8 +70,8 @@ export async function renderAchievementsPage(root) {
       const data = await apiFetch(`/api/achievements?${params.toString()}`);
       if (!data.achievements.length) {
         resultsEl.innerHTML = emptyState(
-          'No achievements match these filters',
-          'Try widening your date range or clearing filters to see verified community completions.'
+          'No completed community projects yet',
+          'Verified completed work will appear here automatically.'
         );
         return;
       }

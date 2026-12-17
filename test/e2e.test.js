@@ -6,7 +6,7 @@ const path = require('node:path');
 const sharp = require('sharp');
 
 const { createApp } = require('../server');
-const { closeDb } = require('../src/db/database');
+const { closeDb, getDb, initDatabase } = require('../src/db/database');
 
 async function makePngBuffer(color = '#0f766e') {
   return sharp({
@@ -57,13 +57,150 @@ function createCookieClient(baseUrl) {
   };
 }
 
+test('removes legacy demo records once and preserves real community data', async (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-cleanup-'));
+  const prevStorage = process.env.STORAGE_DIR;
+  const prevNodeEnv = process.env.NODE_ENV;
+  process.env.STORAGE_DIR = tempDir;
+  process.env.NODE_ENV = 'test';
+
+  t.after(() => {
+    closeDb();
+    if (prevStorage === undefined) delete process.env.STORAGE_DIR;
+    else process.env.STORAGE_DIR = prevStorage;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  const db = initDatabase();
+  const createdAt = new Date().toISOString();
+  const addUser = db.prepare(
+    `INSERT INTO users (full_name, email, password_hash, role, is_verifier, created_at)
+     VALUES (?, ?, 'test-hash', ?, 0, ?)`
+  );
+  const legacyMemberId = addUser.run(
+    'Demo Member',
+    'member@community.local',
+    'Community Member',
+    createdAt
+  ).lastInsertRowid;
+  const legacyVolunteerId = addUser.run(
+    'Demo Volunteer',
+    'volunteer@community.local',
+    'Volunteer',
+    createdAt
+  ).lastInsertRowid;
+  const legacyAdminId = addUser.run(
+    'Demo Admin',
+    'admin@community.local',
+    'Admin',
+    createdAt
+  ).lastInsertRowid;
+  const realUserId = addUser.run('Real Neighbor', 'neighbor@example.com', 'Community Member', createdAt)
+    .lastInsertRowid;
+  const addProblem = db.prepare(
+    `INSERT INTO problems (title, category, description, location_area, status, reported_by, created_at, updated_at)
+     VALUES (?, 'Parks & Public Spaces', 'A sufficiently detailed test description.', 'Central Park', 'Reported', ?, ?, ?)`
+  );
+  const sampleProblemId = addProblem.run(
+    'Greenbelt Footbridge Debris & Drainage Clearing',
+    legacyMemberId,
+    createdAt,
+    createdAt
+  ).lastInsertRowid;
+  const realProblemId = addProblem.run(
+    'New real neighborhood report',
+    realUserId,
+    createdAt,
+    createdAt
+  ).lastInsertRowid;
+  db.prepare(
+    `INSERT INTO volunteers (problem_id, user_id, consent_public_name, joined_at, updated_at)
+     VALUES (?, ?, 0, ?, ?)`
+  ).run(sampleProblemId, legacyVolunteerId, createdAt, createdAt);
+  const sampleUpdateId = db.prepare(
+    `INSERT INTO work_updates
+       (problem_id, submitted_by, work_completed, solution_description, completion_date, location_area,
+        participant_count, verification_status, submitted_at)
+     VALUES (?, ?, 'Sample cleanup', 'Sample description', ?, 'Central Park', 1,
+             'Submitted for Verification', ?)`
+  ).run(sampleProblemId, legacyVolunteerId, createdAt.slice(0, 10), createdAt).lastInsertRowid;
+  db.prepare(
+    `INSERT INTO problem_photos (problem_id, update_id, photo_type, file_path, uploaded_by, created_at)
+     VALUES (?, NULL, 'report', '/uploads/seed-trail-before.png', ?, ?),
+            (?, ?, 'after', '/uploads/seed-trail-after.png', ?, ?)`
+  ).run(
+    sampleProblemId,
+    legacyMemberId,
+    createdAt,
+    sampleProblemId,
+    sampleUpdateId,
+    legacyVolunteerId,
+    createdAt
+  );
+  db.prepare(
+    `INSERT INTO status_history (problem_id, from_status, to_status, changed_by, created_at)
+     VALUES (?, NULL, 'Reported', ?, ?)`
+  ).run(sampleProblemId, legacyMemberId, createdAt);
+  db.prepare(
+    `INSERT INTO notifications (user_id, type, title, message, related_problem_id, related_update_id, created_at)
+     VALUES (?, 'work_submitted', 'Sample', 'Sample notification', ?, ?, ?)`
+  ).run(legacyMemberId, sampleProblemId, sampleUpdateId, createdAt);
+  const seedPhoto = path.join(tempDir, 'uploads', 'seed-trail-before.png');
+  fs.mkdirSync(path.dirname(seedPhoto), { recursive: true });
+  fs.writeFileSync(seedPhoto, 'fixture');
+
+  closeDb();
+  await createApp();
+
+  const cleanedDb = getDb();
+  assert.equal(cleanedDb.prepare('SELECT COUNT(*) AS count FROM problems').get().count, 1);
+  assert.equal(cleanedDb.prepare('SELECT id FROM problems').get().id, realProblemId);
+  assert.equal(
+    cleanedDb.prepare("SELECT COUNT(*) AS count FROM users WHERE email LIKE '%@community.local'").get()
+      .count,
+    0
+  );
+  for (const table of ['volunteers', 'work_updates', 'problem_photos', 'status_history', 'notifications']) {
+    assert.equal(cleanedDb.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count, 0, table);
+  }
+  assert.equal(fs.existsSync(seedPhoto), false);
+  assert.equal(cleanedDb.prepare('PRAGMA user_version').get().user_version, 1);
+
+  getDb()
+    .prepare(
+      `INSERT INTO problems (title, category, description, location_area, status, reported_by, created_at, updated_at)
+       VALUES (?, 'Parks & Public Spaces', 'A sufficiently detailed test description.', 'Central Park', 'Reported', ?, ?, ?)`
+    )
+    .run(
+      'Greenbelt Footbridge Debris & Drainage Clearing',
+      realUserId,
+      createdAt,
+      createdAt
+    );
+  closeDb();
+  await createApp();
+  assert.equal(
+    getDb()
+      .prepare("SELECT COUNT(*) AS count FROM problems WHERE title = 'Greenbelt Footbridge Debris & Drainage Clearing'")
+      .get().count,
+    1,
+    'A matching title reported after cleanup must not be removed on later startups'
+  );
+});
+
 test('Community Connect full workflow, permissions, privacy, and notifications', async (t) => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-'));
   const prevStorageDir = process.env.STORAGE_DIR;
   const prevNodeEnv = process.env.NODE_ENV;
+  const prevAdminEmail = process.env.ADMIN_EMAIL;
+  const prevAdminPassword = process.env.ADMIN_PASSWORD;
   process.env.STORAGE_DIR = tempDir;
-  process.env.NODE_ENV = 'test';
-  const app = await createApp({ seed: true });
+  process.env.NODE_ENV = 'production';
+  process.env.ADMIN_EMAIL = 'owner@example.com';
+  process.env.ADMIN_PASSWORD = 'A-long-test-password-2026!';
+  const app = await createApp();
 
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -81,6 +218,10 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
     }
     if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = prevNodeEnv;
+    if (prevAdminEmail === undefined) delete process.env.ADMIN_EMAIL;
+    else process.env.ADMIN_EMAIL = prevAdminEmail;
+    if (prevAdminPassword === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = prevAdminPassword;
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
@@ -89,18 +230,24 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   const healthJson = await healthRes.json();
   assert.equal(healthJson.ok, true);
   assert.ok(fs.existsSync(path.join(tempDir, 'community_connect.db')), 'DB should use STORAGE_DIR');
-  assert.ok(fs.existsSync(path.join(tempDir, 'uploads', 'seed-trail-before.png')), 'Seed photos should use STORAGE_DIR/uploads');
+  assert.equal(fs.existsSync(path.join(tempDir, 'uploads', 'seed-trail-before.png')), false);
 
   const reporterClient = createCookieClient(baseUrl);
   const volunteerClient = createCookieClient(baseUrl);
   const verifierClient = createCookieClient(baseUrl);
   const adminClient = createCookieClient(baseUrl);
 
-  // 1. Stats & active vs completed separation
+  // 1. A fresh community has no reports, volunteers, projects, or activity.
   const statsRes = await reporterClient.request('/api/stats');
   assert.equal(statsRes.status, 200);
-  assert.equal(statsRes.data.stats.completedAchievements, 2);
-  assert.equal(statsRes.data.stats.activeProblems, 4);
+  assert.equal(statsRes.data.stats.totalReports, 0);
+  assert.equal(statsRes.data.stats.activeProblems, 0);
+  assert.equal(statsRes.data.stats.volunteersInvolved, 0);
+  assert.equal(statsRes.data.stats.completedAchievements, 0);
+  assert.equal(statsRes.data.stats.communityActivities, 0);
+  assert.deepEqual((await reporterClient.request('/api/problems')).data.problems, []);
+  assert.equal((await reporterClient.request('/api/problems')).data.totalReports, 0);
+  assert.deepEqual((await reporterClient.request('/api/achievements')).data.achievements, []);
 
   // 2. Register new Community Member (cannot escalate to Admin)
   const regRes = await reporterClient.request('/api/auth/register', {
@@ -115,6 +262,12 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   assert.equal(regRes.status, 201);
   assert.equal(regRes.data.user.role, 'Community Member');
   assert.equal(regRes.data.user.can_verify, false);
+  const emptyPersonalActivities = await reporterClient.request('/api/activities');
+  assert.equal(emptyPersonalActivities.status, 200);
+  assert.deepEqual(emptyPersonalActivities.data.reported, []);
+  assert.deepEqual(emptyPersonalActivities.data.volunteered, []);
+  assert.deepEqual(emptyPersonalActivities.data.updates, []);
+  assert.deepEqual(emptyPersonalActivities.data.achievements, []);
 
   // 3. Register new Volunteer
   const regVol = await volunteerClient.request('/api/auth/register', {
@@ -129,7 +282,32 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   assert.equal(regVol.status, 201);
   assert.equal(regVol.data.user.role, 'Volunteer');
 
-  // 4. Reject disguised non-image file
+  // 4. Register a verifier as a normal Volunteer; only the configured admin can authorize them.
+  const regVerifier = await verifierClient.request('/api/auth/register', {
+    method: 'POST',
+    body: {
+      full_name: 'Priya Shah',
+      email: 'priya@example.com',
+      password: 'Password123!',
+      role: 'Volunteer',
+    },
+  });
+  assert.equal(regVerifier.status, 201);
+  assert.equal(regVerifier.data.user.can_verify, false);
+
+  const adminLogin = await adminClient.request('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'owner@example.com', password: process.env.ADMIN_PASSWORD },
+  });
+  assert.equal(adminLogin.status, 200);
+  const verifierUpdate = await adminClient.request(`/api/admin/users/${regVerifier.data.user.id}`, {
+    method: 'PATCH',
+    body: { role: 'Volunteer', is_verifier: true },
+  });
+  assert.equal(verifierUpdate.status, 200);
+  assert.equal(verifierUpdate.data.user.can_verify, true);
+
+  // 5. Reject disguised non-image file
   const badFd = new FormData();
   badFd.append('title', 'Invalid file upload check');
   badFd.append('category', 'Damaged Roads');
@@ -139,7 +317,7 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   const badRes = await reporterClient.request('/api/problems', { method: 'POST', body: badFd });
   assert.equal(badRes.status, 400);
 
-  // 5. Report a problem with EXIF-laden JPEG and verify EXIF is stripped
+  // 6. Report a problem with EXIF-laden JPEG and verify EXIF is stripped
   const jpegWithExif = await makeJpegWithExif();
   const rawMeta = await sharp(jpegWithExif).metadata();
   assert.ok(rawMeta.exif, 'Input test JPEG should initially contain EXIF');
@@ -156,6 +334,12 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   assert.equal(createRes.status, 201);
   assert.equal(createRes.data.status, 'Volunteer Needed');
   const problemId = createRes.data.id;
+  const visibleToOtherUser = await volunteerClient.request('/api/problems');
+  assert.equal(visibleToOtherUser.data.problems.some((problem) => problem.id === problemId), true);
+  const statsAfterReport = await reporterClient.request('/api/stats');
+  assert.equal(statsAfterReport.data.stats.totalReports, 1);
+  assert.equal(statsAfterReport.data.stats.activeProblems, 1);
+  assert.ok(statsAfterReport.data.stats.communityActivities > 0);
 
   const detailAfterReport = await reporterClient.request(`/api/problems/${problemId}`);
   const uploadedRelPath = detailAfterReport.data.problem.report_photos[0].file_path;
@@ -166,7 +350,7 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   assert.equal(photoResponse.status, 200);
   assert.match(photoResponse.headers.get('content-type'), /^image\//);
 
-  // 6. Non-volunteer cannot submit completion update
+  // 7. Non-volunteer cannot submit completion update
   const unjoinedFd = new FormData();
   unjoinedFd.append('work_completed', 'Unauthorized work');
   unjoinedFd.append('solution_description', 'Should be blocked because user did not volunteer.');
@@ -182,7 +366,7 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   });
   assert.equal(unjoinedRes.status, 403);
 
-  // 7. Volunteer joins with public name consent -> transitions to In Progress & notifies reporter
+  // 8. Volunteer joins with public name consent -> transitions to In Progress & notifies reporter
   const joinRes = await volunteerClient.request(`/api/problems/${problemId}/volunteer`, {
     method: 'POST',
     body: { consent_public_name: true },
@@ -197,17 +381,13 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
     )
   );
 
-  // 8. Also have Authorized Verifier volunteer on this same problem to test conflict-of-interest block!
-  await verifierClient.request('/api/auth/login', {
-    method: 'POST',
-    body: { email: 'verifier@community.local', password: 'VerifyPass123!' },
-  });
+  // 9. Also have Authorized Verifier volunteer on this same problem to test conflict-of-interest block!
   await verifierClient.request(`/api/problems/${problemId}/volunteer`, {
     method: 'POST',
     body: { consent_public_name: false },
   });
 
-  // 9. Volunteer submits multiple before & after photos -> Submitted for Verification
+  // 10. Volunteer submits multiple before & after photos -> Submitted for Verification
   const updFd = new FormData();
   updFd.append('work_completed', 'Replaced three cracked bench slats and countersunk stainless bolts.');
   updFd.append('solution_description', 'Sanded rough edges, installed weather-treated cedar planks, and applied protective oil.');
@@ -230,28 +410,24 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   assert.equal(submitRes.data.after_count, 2);
   const firstUpdateId = submitRes.data.id;
 
-  // 10. Regular Volunteer cannot verify
+  // 11. Regular Volunteer cannot verify
   const nonVerRes = await volunteerClient.request(`/api/updates/${firstUpdateId}/review`, {
     method: 'POST',
     body: { decision: 'Approved', review_note: 'Self check' },
   });
   assert.equal(nonVerRes.status, 403);
 
-  // 11. Verifier who volunteered on this problem is blocked from verifying it
+  // 12. Verifier who volunteered on this problem is blocked from verifying it
   const conflictRes = await verifierClient.request(`/api/updates/${firstUpdateId}/review`, {
     method: 'POST',
     body: { decision: 'Approved', review_note: 'Trying to approve team work' },
   });
   assert.equal(conflictRes.status, 403);
 
-  // 12. Independent Admin rejects first submission -> Rejected + notification
-  await adminClient.request('/api/auth/login', {
-    method: 'POST',
-    body: { email: 'admin@community.local', password: 'AdminPass123!' },
-  });
+  // 13. Independent Admin rejects first submission -> Rejected + notification
   const adminUsers = await adminClient.request('/api/admin/users');
   assert.equal(adminUsers.status, 200);
-  assert.ok(adminUsers.data.users.some((user) => user.email === 'admin@community.local'));
+  assert.ok(adminUsers.data.users.some((user) => user.email === 'owner@example.com'));
   const deniedAdminUsers = await volunteerClient.request('/api/admin/users');
   assert.equal(deniedAdminUsers.status, 403);
   const rejectRes = await adminClient.request(`/api/updates/${firstUpdateId}/review`, {
@@ -268,7 +444,7 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
     )
   );
 
-  // 13. Volunteer resubmits updated work -> Admin approves -> Completed & moved to Achievements
+  // 14. Volunteer resubmits updated work -> Admin approves -> Completed & moved to Achievements
   const upd2Fd = new FormData();
   upd2Fd.append('work_completed', 'Replaced bench slats and added close-up verification of flush bolts.');
   upd2Fd.append('solution_description', 'Re-checked torque on all carriage bolts and sealed wood grain.');
@@ -298,7 +474,7 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
     )
   );
 
-  // 14. Problem left Active Problems and appears in Community Achievements
+  // 15. Problem left Active Problems and appears in Community Achievements
   const activeAfter = await reporterClient.request('/api/problems');
   assert.equal(activeAfter.data.problems.some((p) => p.id === problemId), false);
 
@@ -308,8 +484,14 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   assert.ok(foundAch, 'Approved problem must appear in Community Achievements');
   assert.deepEqual(foundAch.named_volunteers, ['Tariq Hassan']);
   assert.equal(foundAch.anonymous_count, 2);
+  const completedStats = await reporterClient.request('/api/stats');
+  assert.equal(completedStats.data.stats.totalReports, 1);
+  assert.equal(completedStats.data.stats.activeProblems, 0);
+  assert.equal(completedStats.data.stats.completedAchievements, 1);
+  assert.equal(completedStats.data.stats.volunteersInvolved, 2);
+  assert.ok(completedStats.data.stats.communityActivities > 1);
 
-  // 15. Volunteer withdraws consent -> name immediately hidden, history preserved
+  // 16. Volunteer withdraws consent -> name immediately hidden, history preserved
   const withdrawRes = await volunteerClient.request(`/api/problems/${problemId}/consent`, {
     method: 'PATCH',
     body: { consent_public_name: false },
@@ -327,7 +509,7 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   assert.ok(preservedDetail.data.problem.history.length >= 5);
 
   closeDb();
-  await createApp({ seed: true });
+  await createApp();
   const persistedDetail = await reporterClient.request(`/api/problems/${problemId}`);
   assert.equal(persistedDetail.status, 200, 'Database records should survive a server restart');
   assert.equal(persistedDetail.data.problem.updates.length, 2);
@@ -343,7 +525,7 @@ test('Express serves the frontend and uses same-origin HTTPS session cookies', a
   process.env.STORAGE_DIR = tempDir;
   process.env.NODE_ENV = 'test';
 
-  const app = await createApp({ seed: true });
+  const app = await createApp();
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -369,6 +551,21 @@ test('Express serves the frontend and uses same-origin HTTPS session cookies', a
 
   const host = new URL(baseUrl).host;
   const secureOrigin = `https://${host}`;
+  const registrationRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: secureOrigin,
+      'X-Forwarded-Proto': 'https',
+    },
+    body: JSON.stringify({
+      full_name: 'Cookie Test User',
+      email: 'cookie@example.com',
+      password: 'Password123!',
+    }),
+  });
+  assert.equal(registrationRes.status, 201);
+
   const res = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
     headers: {
@@ -376,7 +573,7 @@ test('Express serves the frontend and uses same-origin HTTPS session cookies', a
       Origin: secureOrigin,
       'X-Forwarded-Proto': 'https',
     },
-    body: JSON.stringify({ email: 'member@community.local', password: 'MemberPass123!' }),
+    body: JSON.stringify({ email: 'cookie@example.com', password: 'Password123!' }),
   });
 
   assert.equal(res.status, 200);
@@ -391,7 +588,7 @@ test('Express serves the frontend and uses same-origin HTTPS session cookies', a
     headers: { Cookie: cookie },
   });
   const meData = await meWithCookie.json();
-  assert.equal(meData.user.email, 'member@community.local');
+  assert.equal(meData.user.email, 'cookie@example.com');
 
   const logoutResponse = await fetch(`${baseUrl}/api/auth/logout`, {
     method: 'POST',
@@ -430,7 +627,7 @@ test('production creates only the administrator configured in environment', asyn
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  const appWithoutAdmin = await createApp({ seed: true });
+  const appWithoutAdmin = await createApp();
   const server = await new Promise((resolve) => {
     const s = appWithoutAdmin.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -442,7 +639,7 @@ test('production creates only the administrator configured in environment', asyn
   closeDb();
   process.env.ADMIN_EMAIL = 'owner@example.com';
   process.env.ADMIN_PASSWORD = 'A-long-test-password-2026!';
-  await createApp({ seed: true });
+  await createApp();
   const adminUsers = await fetch(`${baseUrl}/api/admin/users`);
   assert.equal(adminUsers.status, 401);
   const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
@@ -459,7 +656,7 @@ test('production creates only the administrator configured in environment', asyn
 
   closeDb();
   process.env.ADMIN_PASSWORD = 'A-different-test-password-2026!';
-  await createApp({ seed: true });
+  await createApp();
   const oldPasswordRes = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

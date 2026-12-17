@@ -64,6 +64,15 @@ export async function renderExplorePage(root) {
 
       const data = await apiFetch(`/api/problems?${params.toString()}`);
       if (!data.problems.length) {
+        if (data.totalReports === 0) {
+          resultsEl.innerHTML = emptyState(
+            'No problems reported yet. Be the first to report a problem!',
+            'Share a neighborhood issue so neighbors and volunteers can help.',
+            '<a href="#/report" class="btn btn-primary btn-sm">Report a Problem</a>'
+          );
+          return;
+        }
+
         resultsEl.innerHTML = emptyState(
           'No matching active problems',
           'Try clearing your filters, check Community Achievements for resolved work, or report a new issue.',

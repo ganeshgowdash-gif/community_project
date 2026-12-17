@@ -30,23 +30,6 @@ export function renderAuthPage(root, nextRoute = '/activities') {
           <button id="loginSubmit" type="submit" class="btn btn-primary">Log In</button>
         </form>
 
-        <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border)">
-          <strong style="font-size:0.88rem">Seeded Demo Accounts (for testing roles &amp; workflow):</strong>
-          <div style="display:grid;gap:8px;margin-top:10px">
-            <button type="button" class="btn btn-secondary btn-sm js-demo-fill" data-email="member@community.local" data-pass="MemberPass123!">
-              Fill Community Member (member@community.local)
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm js-demo-fill" data-email="volunteer@community.local" data-pass="VolunteerPass123!">
-              Fill Volunteer (volunteer@community.local)
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm js-demo-fill" data-email="verifier@community.local" data-pass="VerifyPass123!">
-              Fill Authorized Verifier (verifier@community.local)
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm js-demo-fill" data-email="admin@community.local" data-pass="AdminPass123!">
-              Fill Admin (admin@community.local)
-            </button>
-          </div>
-        </div>
       </section>
 
       <section id="registerPanel" class="panel hidden">
@@ -95,13 +78,6 @@ export function renderAuthPage(root, nextRoute = '/activities') {
     tabLogin.classList.remove('active');
     registerPanel.classList.remove('hidden');
     loginPanel.classList.add('hidden');
-  });
-
-  root.querySelectorAll('.js-demo-fill').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.getElementById('loginEmail').value = btn.getAttribute('data-email');
-      document.getElementById('loginPassword').value = btn.getAttribute('data-pass');
-    });
   });
 
   document.getElementById('loginForm').addEventListener('submit', async (e) => {

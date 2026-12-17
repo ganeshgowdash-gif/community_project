@@ -102,7 +102,8 @@ router.get('/', (req, res, next) => {
       };
     });
 
-    return res.json({ problems });
+    const totalReports = db.prepare('SELECT COUNT(*) AS count FROM problems').get().count;
+    return res.json({ problems, totalReports });
   } catch (err) {
     return next(err);
   }
