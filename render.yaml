@@ -5,6 +5,7 @@ services:
     repo: https://github.com/ganeshgowdash-gif/community_project
     branch: master
     rootDir: .
+    autoDeployTrigger: commit
     plan: starter
     buildCommand: npm ci
     startCommand: npm start
