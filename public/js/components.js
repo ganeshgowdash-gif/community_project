@@ -1,4 +1,5 @@
 import { resolveAssetUrl } from './config.js';
+import { apiFetch } from './api.js';
 
 export function escapeHtml(value) {
   if (value === null || value === undefined) return '';
@@ -112,9 +113,68 @@ export function problemCard(p) {
           <span>${Number(p.volunteer_count || 0)} volunteer${Number(p.volunteer_count) === 1 ? '' : 's'}</span>
           <a href="#/problems/${p.id}" class="btn btn-secondary btn-sm">View Details</a>
         </div>
+        ${problemPostActions(p)}
       </div>
     </article>
   `;
+}
+
+export function problemPostActions(problem) {
+  if (problem.is_owner) {
+    return `
+      <div class="card-footer">
+        <button type="button" class="btn btn-danger btn-sm" data-problem-action="delete"
+          data-problem-id="${Number(problem.id)}" data-problem-title="${escapeHtml(problem.title)}">Delete Post</button>
+      </div>
+    `;
+  }
+  if (!problem.can_report) return '';
+  return `
+    <div class="card-footer">
+      ${
+        problem.has_reported
+          ? '<button type="button" class="btn btn-secondary btn-sm" disabled>Post Reported</button>'
+          : `<button type="button" class="btn btn-secondary btn-sm" data-problem-action="report"
+              data-problem-id="${Number(problem.id)}">Report Post</button>`
+      }
+    </div>
+  `;
+}
+
+export function bindProblemPostActions(container, onChanged) {
+  container.querySelectorAll('[data-problem-action]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const action = button.getAttribute('data-problem-action');
+      const problemId = Number(button.getAttribute('data-problem-id'));
+      if (!Number.isInteger(problemId) || problemId <= 0) return;
+
+      if (action === 'delete') {
+        const title = button.getAttribute('data-problem-title') || 'this post';
+        if (!window.confirm(`Delete "${title}" and its related photos and activity? This cannot be undone.`)) {
+          return;
+        }
+      }
+
+      button.disabled = true;
+      try {
+        if (action === 'delete') {
+          await apiFetch(`/api/problems/${problemId}`, { method: 'DELETE' });
+          showToast('Post deleted successfully.', 'success');
+        } else if (action === 'report') {
+          await apiFetch(`/api/problems/${problemId}/report`, { method: 'POST' });
+          showToast('Post reported for review.', 'success');
+        } else {
+          return;
+        }
+      } catch (err) {
+        showToast(err.message, 'error');
+        button.disabled = false;
+        return;
+      }
+
+      if (onChanged) await onChanged(action, problemId);
+    });
+  });
 }
 
 export function beforeAfterGallery(beforePhotos = [], afterPhotos = []) {

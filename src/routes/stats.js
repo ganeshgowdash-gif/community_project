@@ -3,7 +3,7 @@ const { getDb } = require('../db/database');
 
 const router = express.Router();
 
-router.get('/', (_req, res, next) => {
+router.get('/', (req, res, next) => {
   try {
     const db = getDb();
 
@@ -29,6 +29,7 @@ router.get('/', (_req, res, next) => {
     const recentProblems = db
       .prepare(
         `SELECT p.id, p.title, p.category, p.description, p.location_area, p.status,
+                p.reported_by,
                 p.created_at, p.updated_at, u.full_name AS reporter_name,
                 (SELECT COUNT(*) FROM volunteers v WHERE v.problem_id = p.id) AS volunteer_count,
                 (SELECT pp.file_path FROM problem_photos pp WHERE pp.problem_id = p.id AND pp.photo_type = 'report' ORDER BY pp.id ASC LIMIT 1) AS cover_photo
@@ -39,6 +40,25 @@ router.get('/', (_req, res, next) => {
          LIMIT 4`
       )
       .all();
+
+    const myReportedProblemIds =
+      req.user && recentProblems.length
+        ? new Set(
+            db
+              .prepare(
+                `SELECT problem_id FROM community_post_reports
+                 WHERE reporter_id = ? AND problem_id IN (${recentProblems.map(() => '?').join(',')})`
+              )
+              .all(req.user.id, ...recentProblems.map((problem) => problem.id))
+              .map((row) => row.problem_id)
+          )
+        : new Set();
+    const recentProblemsWithActions = recentProblems.map((problem) => ({
+      ...problem,
+      is_owner: Boolean(req.user && req.user.id === problem.reported_by),
+      can_report: Boolean(req.user && req.user.id !== problem.reported_by),
+      has_reported: myReportedProblemIds.has(problem.id),
+    }));
 
     const recentAchievements = db
       .prepare(
@@ -63,7 +83,7 @@ router.get('/', (_req, res, next) => {
         volunteersInvolved,
         communityActivities,
       },
-      recentProblems,
+      recentProblems: recentProblemsWithActions,
       recentAchievements,
     });
   } catch (err) {

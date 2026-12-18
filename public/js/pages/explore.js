@@ -6,6 +6,7 @@ import {
   emptyState,
   errorState,
   problemCard,
+  bindProblemPostActions,
 } from '../components.js';
 
 export async function renderExplorePage(root) {
@@ -82,6 +83,7 @@ export async function renderExplorePage(root) {
       }
 
       resultsEl.innerHTML = `<div class="card-grid">${data.problems.map(problemCard).join('')}</div>`;
+      bindProblemPostActions(resultsEl, loadProblems);
     } catch (err) {
       resultsEl.innerHTML = errorState(err.message, 'retryExploreBtn');
       document.getElementById('retryExploreBtn')?.addEventListener('click', loadProblems);

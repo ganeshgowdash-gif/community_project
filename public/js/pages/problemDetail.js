@@ -11,6 +11,8 @@ import {
   errorState,
   beforeAfterGallery,
   bindLightboxImages,
+  problemPostActions,
+  bindProblemPostActions,
   showToast,
 } from '../components.js';
 
@@ -59,6 +61,8 @@ export async function renderProblemDetailPage(root, problemId) {
         </div>
 
         <p style="margin:0 0 16px;white-space:pre-line">${escapeHtml(problem.description)}</p>
+
+        ${problemPostActions(problem)}
 
         ${
           problem.report_photos.length
@@ -308,6 +312,13 @@ export async function renderProblemDetailPage(root, problemId) {
     `;
 
     bindLightboxImages(root);
+    bindProblemPostActions(root, (action) => {
+      if (action === 'delete') {
+        window.location.hash = '#/explore';
+      } else {
+        return renderProblemDetailPage(root, problemId);
+      }
+    });
 
     document.getElementById('volunteerForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();

@@ -6,6 +6,7 @@ import {
   errorState,
   emptyState,
   problemCard,
+  bindProblemPostActions,
   beforeAfterGallery,
   bindLightboxImages,
 } from '../components.js';
@@ -122,6 +123,7 @@ export async function renderHomePage(root) {
       </section>
     `;
 
+    bindProblemPostActions(root, () => renderHomePage(root));
     bindLightboxImages(root);
   } catch (err) {
     root.innerHTML = errorState(err.message);

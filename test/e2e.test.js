@@ -236,6 +236,7 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   const volunteerClient = createCookieClient(baseUrl);
   const verifierClient = createCookieClient(baseUrl);
   const adminClient = createCookieClient(baseUrl);
+  const anonymousClient = createCookieClient(baseUrl);
 
   // 1. A fresh community has no reports, volunteers, projects, or activity.
   const statsRes = await reporterClient.request('/api/stats');
@@ -338,6 +339,119 @@ test('Community Connect full workflow, permissions, privacy, and notifications',
   const visibleProblem = visibleToOtherUser.data.problems.find((problem) => problem.id === problemId);
   assert.ok(visibleProblem, 'A newly submitted problem should appear for other users');
   assert.ok(visibleProblem.cover_photo, 'The community feed should include the uploaded photo URL');
+  assert.equal(visibleProblem.is_owner, false);
+  assert.equal(visibleProblem.can_report, true);
+  assert.equal(visibleProblem.has_reported, false);
+  assert.equal(
+    (await anonymousClient.request(`/api/problems/${problemId}`, { method: 'DELETE' })).status,
+    401,
+    'Deleting a post requires login'
+  );
+  assert.equal(
+    (await anonymousClient.request(`/api/problems/${problemId}/report`, { method: 'POST' })).status,
+    401,
+    'Reporting a post requires login'
+  );
+
+  const selfReportRes = await reporterClient.request(`/api/problems/${problemId}/report`, {
+    method: 'POST',
+  });
+  assert.equal(selfReportRes.status, 403, 'Post owners cannot report their own posts');
+  const reportRes = await volunteerClient.request(`/api/problems/${problemId}/report`, {
+    method: 'POST',
+  });
+  assert.equal(reportRes.status, 201);
+  const duplicateReportRes = await volunteerClient.request(`/api/problems/${problemId}/report`, {
+    method: 'POST',
+  });
+  assert.equal(duplicateReportRes.status, 409);
+  assert.equal(
+    getDb()
+      .prepare('SELECT COUNT(*) AS count FROM community_post_reports WHERE problem_id = ? AND reporter_id = ?')
+      .get(problemId, regVol.data.user.id).count,
+    1,
+    'Only one report per user and post should be stored'
+  );
+  const ownerDetailRes = await reporterClient.request(`/api/problems/${problemId}`);
+  assert.equal(ownerDetailRes.data.problem.is_owner, true);
+  assert.equal(ownerDetailRes.data.problem.can_report, false);
+  const reportedProblemList = await volunteerClient.request('/api/problems');
+  const reportedProblem = reportedProblemList.data.problems.find((problem) => problem.id === problemId);
+  assert.equal(reportedProblem.has_reported, true);
+  const ownerHome = await reporterClient.request('/api/stats');
+  const ownerHomeProblem = ownerHome.data.recentProblems.find((problem) => problem.id === problemId);
+  assert.equal(ownerHomeProblem.is_owner, true);
+  const reportedHome = await volunteerClient.request('/api/stats');
+  const reportedHomeProblem = reportedHome.data.recentProblems.find((problem) => problem.id === problemId);
+  assert.equal(reportedHomeProblem.can_report, true);
+  assert.equal(reportedHomeProblem.has_reported, true);
+
+  const unauthorizedDeleteRes = await volunteerClient.request(`/api/problems/${problemId}`, {
+    method: 'DELETE',
+  });
+  assert.equal(unauthorizedDeleteRes.status, 403, 'Other users cannot delete someone else’s post');
+  assert.equal((await reporterClient.request(`/api/problems/${problemId}`)).status, 200);
+
+  const deleteFd = new FormData();
+  deleteFd.append('title', 'Temporary post for delete permission test');
+  deleteFd.append('category', 'Other');
+  deleteFd.append('location_area', 'Oak Avenue');
+  deleteFd.append('description', 'A temporary post used to test secure deletion and cleanup.');
+  deleteFd.append(
+    'photos',
+    new Blob([await makePngBuffer('#f59e0b')], { type: 'image/png' }),
+    'delete-test.png'
+  );
+  const deleteCreateRes = await reporterClient.request('/api/problems', {
+    method: 'POST',
+    body: deleteFd,
+  });
+  assert.equal(deleteCreateRes.status, 201);
+  const deleteProblemId = deleteCreateRes.data.id;
+  const deleteDetailRes = await reporterClient.request(`/api/problems/${deleteProblemId}`);
+  const deletePhotoPath = path.join(
+    tempDir,
+    deleteDetailRes.data.problem.report_photos[0].file_path.replace(/^\//, '')
+  );
+  assert.ok(fs.existsSync(deletePhotoPath));
+  assert.equal(
+    (await volunteerClient.request(`/api/problems/${deleteProblemId}/report`, { method: 'POST' })).status,
+    201
+  );
+  assert.equal(
+    (await volunteerClient.request(`/api/problems/${deleteProblemId}/volunteer`, {
+      method: 'POST',
+      body: { consent_public_name: false },
+    })).status,
+    201
+  );
+  const ownerDeleteRes = await reporterClient.request(`/api/problems/${deleteProblemId}`, {
+    method: 'DELETE',
+  });
+  assert.equal(ownerDeleteRes.status, 200);
+  assert.equal((await reporterClient.request(`/api/problems/${deleteProblemId}`)).status, 404);
+  assert.equal(fs.existsSync(deletePhotoPath), false, 'Deleting a post should remove its uploaded photo');
+  for (const table of [
+    'community_post_reports',
+    'problem_photos',
+    'status_history',
+    'volunteers',
+    'work_updates',
+    'notifications',
+  ]) {
+    assert.equal(
+      getDb()
+        .prepare(
+          table === 'notifications'
+            ? 'SELECT COUNT(*) AS count FROM notifications WHERE related_problem_id = ?'
+            : `SELECT COUNT(*) AS count FROM ${table} WHERE problem_id = ?`
+        )
+        .get(deleteProblemId).count,
+      0,
+      `Deleting a post should remove related ${table}`
+    );
+  }
+
   const statsAfterReport = await reporterClient.request('/api/stats');
   assert.equal(statsAfterReport.data.stats.totalReports, 1);
   assert.equal(statsAfterReport.data.stats.activeProblems, 1);

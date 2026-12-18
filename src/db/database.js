@@ -96,6 +96,14 @@ CREATE TABLE IF NOT EXISTS problem_photos (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS community_post_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  problem_id INTEGER NOT NULL REFERENCES problems(id),
+  reporter_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  UNIQUE (problem_id, reporter_id)
+);
+
 CREATE TABLE IF NOT EXISTS status_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   problem_id INTEGER NOT NULL REFERENCES problems(id),
@@ -137,6 +145,7 @@ CREATE INDEX IF NOT EXISTS idx_volunteers_user ON volunteers(user_id);
 CREATE INDEX IF NOT EXISTS idx_updates_problem ON work_updates(problem_id);
 CREATE INDEX IF NOT EXISTS idx_updates_status ON work_updates(verification_status);
 CREATE INDEX IF NOT EXISTS idx_photos_problem ON problem_photos(problem_id);
+CREATE INDEX IF NOT EXISTS idx_post_reports_problem ON community_post_reports(problem_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, is_read);
 `;
 

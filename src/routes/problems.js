@@ -1,9 +1,12 @@
 const express = require('express');
+const fs = require('node:fs');
+const path = require('node:path');
 const { getDb, withTransaction, nowIso } = require('../db/database');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { upload, sanitizeMultipleImages, handleUploadError } = require('../middleware/upload');
 const { ALLOWED_CATEGORIES, sanitizeText } = require('../utils/security');
 const { createNotification } = require('../utils/notifications');
+const { getUploadsDir } = require('../utils/storage');
 
 const router = express.Router();
 
@@ -80,6 +83,19 @@ router.get('/', (req, res, next) => {
       rows.map((r) => r.id)
     );
 
+    const myReportedProblemIds =
+      req.user && rows.length
+        ? new Set(
+            db
+              .prepare(
+                `SELECT problem_id FROM community_post_reports
+                 WHERE reporter_id = ? AND problem_id IN (${rows.map(() => '?').join(',')})`
+              )
+              .all(req.user.id, ...rows.map((row) => row.id))
+              .map((row) => row.problem_id)
+          )
+        : new Set();
+
     let myVolSet = new Map();
     if (req.user && rows.length) {
       const myVols = db
@@ -99,6 +115,9 @@ router.get('/', (req, res, next) => {
         cover_photo: reportPhotos[0]?.file_path || allPhotos[0]?.file_path || null,
         has_volunteered: myVolSet.has(row.id),
         my_consent_public_name: myVolSet.get(row.id) ?? false,
+        is_owner: Boolean(req.user && req.user.id === row.reported_by),
+        can_report: Boolean(req.user && req.user.id !== row.reported_by),
+        has_reported: myReportedProblemIds.has(row.id),
       };
     });
 
@@ -160,6 +179,13 @@ router.get('/:id', (req, res, next) => {
     const myVolunteerRow = req.user
       ? volunteersAll.find((v) => v.user_id === req.user.id) || null
       : null;
+    const isOwner = Boolean(req.user && req.user.id === problem.reported_by);
+    const hasReported = Boolean(
+      req.user &&
+        db
+          .prepare('SELECT 1 FROM community_post_reports WHERE problem_id = ? AND reporter_id = ?')
+          .get(id, req.user.id)
+    );
 
     const updatesRaw = db
       .prepare(
@@ -196,6 +222,9 @@ router.get('/:id', (req, res, next) => {
         report_photos: photos.filter((ph) => ph.photo_type === 'report'),
         volunteer_count: volunteersAll.length,
         anonymous_volunteer_count: volunteersAll.length - consentedVolunteers.length,
+        is_owner: isOwner,
+        can_report: Boolean(req.user && !isOwner),
+        has_reported: hasReported,
         consented_volunteers: consentedVolunteers,
         has_volunteered: Boolean(myVolunteerRow),
         my_consent_public_name: myVolunteerRow ? myVolunteerRow.consent_public_name === 1 : false,
@@ -203,6 +232,104 @@ router.get('/:id', (req, res, next) => {
         history,
       },
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.delete('/:id', requireAuth, (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid problem ID.' });
+    }
+
+    const outcome = withTransaction((tx) => {
+      const problem = tx.prepare('SELECT id, reported_by FROM problems WHERE id = ?').get(id);
+      if (!problem) {
+        return { status: 404, error: 'Problem report not found.' };
+      }
+      if (problem.reported_by !== req.user.id) {
+        return { status: 403, error: 'Only the original poster can delete this post.' };
+      }
+
+      const photos = tx
+        .prepare('SELECT file_path FROM problem_photos WHERE problem_id = ?')
+        .all(id);
+
+      tx.prepare(
+        `DELETE FROM notifications
+         WHERE related_problem_id = ?
+            OR related_update_id IN (SELECT id FROM work_updates WHERE problem_id = ?)`
+      ).run(id, id);
+      tx.prepare('DELETE FROM community_post_reports WHERE problem_id = ?').run(id);
+      tx.prepare('DELETE FROM problem_photos WHERE problem_id = ?').run(id);
+      tx.prepare('DELETE FROM status_history WHERE problem_id = ?').run(id);
+      tx.prepare('DELETE FROM volunteers WHERE problem_id = ?').run(id);
+      tx.prepare('DELETE FROM work_updates WHERE problem_id = ?').run(id);
+
+      const deleted = tx
+        .prepare('DELETE FROM problems WHERE id = ? AND reported_by = ?')
+        .run(id, req.user.id);
+      if (deleted.changes !== 1) {
+        throw new Error('The post could not be deleted.');
+      }
+
+      return { photos };
+    });
+
+    if (outcome.error) {
+      return res.status(outcome.status).json({ error: outcome.error });
+    }
+
+    const uploadsDir = path.resolve(getUploadsDir());
+    for (const photo of outcome.photos) {
+      const filename = path.basename(photo.file_path);
+      const photoPath = path.resolve(uploadsDir, filename);
+      if (photoPath.startsWith(`${uploadsDir}${path.sep}`)) {
+        fs.rmSync(photoPath, { force: true });
+      }
+    }
+
+    return res.json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/:id/report', requireAuth, (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid problem ID.' });
+    }
+
+    const outcome = withTransaction((tx) => {
+      const problem = tx.prepare('SELECT reported_by FROM problems WHERE id = ?').get(id);
+      if (!problem) {
+        return { status: 404, error: 'Problem report not found.' };
+      }
+      if (problem.reported_by === req.user.id) {
+        return { status: 403, error: 'You cannot report your own post.' };
+      }
+
+      const existing = tx
+        .prepare('SELECT id FROM community_post_reports WHERE problem_id = ? AND reporter_id = ?')
+        .get(id, req.user.id);
+      if (existing) {
+        return { status: 409, error: 'You have already reported this post.' };
+      }
+
+      tx.prepare(
+        'INSERT INTO community_post_reports (problem_id, reporter_id, created_at) VALUES (?, ?, ?)'
+      ).run(id, req.user.id, nowIso());
+      return { status: 201 };
+    });
+
+    if (outcome.error) {
+      return res.status(outcome.status).json({ error: outcome.error });
+    }
+    return res.status(201).json({ ok: true });
   } catch (err) {
     return next(err);
   }
